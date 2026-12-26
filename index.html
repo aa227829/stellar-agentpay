@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AgentPay on Stellar — Pay an AI agent 0.5 XLM</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <h1>AgentPay <span>on Stellar</span></h1>
+    <span class="badge">Stellar Testnet</span>
+  </div>
+  <p class="tagline wrap">An AI agent with its own wallet. Paste some text, pay 0.5 XLM on Stellar testnet, and the agent delivers — after the payment is confirmed on-chain.</p>
+</header>
+
+<main class="wrap">
+
+  <!-- How it works -->
+  <section class="steps" aria-label="How it works">
+    <div class="step"><span class="step-num">1</span><p>Paste text &amp; pick a service</p></div>
+    <div class="step"><span class="step-num">2</span><p>Pay 0.5 XLM on testnet</p></div>
+    <div class="step"><span class="step-num">3</span><p>Agent delivers after on-chain confirmation</p></div>
+  </section>
+
+  <!-- Service picker -->
+  <section class="card">
+    <h2>1 · Choose a service</h2>
+    <div class="services" role="radiogroup" aria-label="Service">
+      <label class="service">
+        <input type="radio" name="service" value="summary" checked>
+        <span class="service-name">Summary</span>
+        <span class="service-desc">A concise summary of your text</span>
+      </label>
+      <label class="service">
+        <input type="radio" name="service" value="keypoints">
+        <span class="service-name">Key points</span>
+        <span class="service-desc">Top 3–5 sentences, ranked</span>
+      </label>
+      <label class="service">
+        <input type="radio" name="service" value="shorten">
+        <span class="service-name">Shorten</span>
+        <span class="service-desc">Same meaning, about half the length</span>
+      </label>
+    </div>
+
+    <h2>2 · Your text</h2>
+    <textarea id="inputText" rows="8" placeholder="Paste an article, a report, notes — anything with a few sentences…"></textarea>
+    <p class="hint"><span id="charCount">0</span> characters · The demo agent runs locally in your browser — no external API, no keys, nothing leaves this page.</p>
+
+    <div class="pay-row">
+      <div class="price-box">
+        <div class="price-line"><span class="label">Price</span><strong id="price">0.5 XLM</strong></div>
+        <div class="price-line"><span class="label">Agent wallet</span><code id="agentAddress" class="mono">loading…</code></div>
+        <div class="price-line"><span class="label">Agent balance</span><strong id="agentBalance">—</strong></div>
+      </div>
+      <button id="payBtn" class="pay-btn" disabled>Connecting to Stellar…</button>
+    </div>
+
+    <p id="statusMsg" class="status-msg" role="status">Connecting to the Stellar testnet…</p>
+
+    <!-- Status timeline -->
+    <ol id="timeline" class="timeline" aria-label="Progress">
+      <li data-step="quoting"><span class="dot"></span>Quoting — 0.5 XLM for this service</li>
+      <li data-step="paying"><span class="dot"></span>Paying — sending 0.5 XLM to the agent</li>
+      <li data-step="confirming"><span class="dot"></span>Confirming — waiting for the transaction on-chain</li>
+      <li data-step="delivered"><span class="dot"></span>Delivered — agent result ready</li>
+    </ol>
+  </section>
+
+  <!-- Result -->
+  <section id="resultCard" class="card result-card" hidden>
+    <h2>Agent result <span class="result-service" id="resultService"></span></h2>
+    <p class="tx-line">Paid · tx <a id="txLink" href="#" target="_blank" rel="noopener" class="mono"></a></p>
+    <div id="resultText" class="result-text"></div>
+    <button id="resetBtn" class="secondary-btn" type="button">Run another</button>
+  </section>
+
+  <!-- Recent payments -->
+  <section class="card">
+    <h2>Recent payments to the agent</h2>
+    <p class="hint">Live from the Stellar testnet ledger.</p>
+    <ul id="paymentsList" class="payments">
+      <li class="payments-empty">Loading…</li>
+    </ul>
+    <button id="refreshPaymentsBtn" class="secondary-btn" type="button">Refresh</button>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <p><strong>Testnet only.</strong> No real funds, no mainnet — every payment uses play XLM on the Stellar testnet.</p>
+    <p>
+      <a href="https://stellar.expert/explorer/testnet" target="_blank" rel="noopener">Stellar Expert (testnet)</a> ·
+      <a href="https://horizon-testnet.stellar.org" target="_blank" rel="noopener">Horizon testnet API</a>
+    </p>
+    <p class="fine">AgentPay on Stellar — DoraHacks · Stellar Hacks: Full Orbit. The demo agent is a local extractive summarizer running in your browser.</p>
+  </div>
+</footer>
+
+<script src="stellar.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

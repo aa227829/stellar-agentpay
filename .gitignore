@@ -1,0 +1,6 @@
+node_modules/
+*.secret
+*keypair*.json
+*secret*.json
+.env
+.DS_Store
