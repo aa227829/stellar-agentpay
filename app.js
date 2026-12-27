@@ -5,12 +5,16 @@
  *   AGENT_ADDRESS, PRICE_XLM, ready, getAgentBalance(),
  *   payForService(requestHash), getRecentPayments(limit).
  *
- * Request binding: before paying, (service + text) is fingerprinted with
- * SHA-256 (crypto.subtle; FNV-1a fallback off secure contexts) and the
- * first 12 hex chars go into the payment memo as "AgentPay:<hash>".
- * The result card shows the request hash next to the transaction hash,
- * so anyone can check that this payment paid for this request — and
- * only this request.
+ * Request binding: before paying, a fresh random nonce is generated and
+ * (service + nonce + text) is fingerprinted with SHA-256
+ * (crypto.subtle; FNV-1a fallback off secure contexts); the first 12 hex
+ * chars go into the payment memo as "AgentPay:<hash>". The nonce is shown
+ * on the page and in the result card next to the request hash, so anyone
+ * can check that this payment paid for this request — and only this
+ * request. The nonce makes every payment unique: the same text paid twice
+ * gets a different hash (no replaying an old transaction as a new
+ * payment), and a short text cannot be reversed from the hash by
+ * dictionary, because the nonce is unknown to anyone but the payer.
  */
 
 "use strict";
@@ -129,11 +133,30 @@ function escapeHtml(s) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Request fingerprint: SHA-256 of (service + "\n" + text), first 12  */
-/* hex chars. crypto.subtle needs a secure context (localhost /      */
-/* https); off one, fall back to FNV-1a so the demo still binds the   */
-/* payment to the request instead of silently dropping the binding.   */
+/* Request fingerprint: SHA-256 of (service + "\n" + nonce + "\n" +   */
+/* text), first 12 hex chars. The nonce is 8 fresh random bytes per   */
+/* payment (crypto.getRandomValues), so the same text paid twice gets  */
+/* a different hash — no replaying an old transaction as a new payment */
+/* — and a short text cannot be reversed from the hash by dictionary, */
+/* because the nonce is unknown to anyone but the payer.              */
+/* crypto.subtle needs a secure context (localhost / https); off one, */
+/* fall back to FNV-1a so the demo still binds the payment to the     */
+/* request instead of silently dropping the binding.                  */
 /* ------------------------------------------------------------------ */
+
+function generateNonce() {
+  // 8 random bytes -> 16 hex chars. crypto.getRandomValues is available
+  // in every modern browser; the Math.random fallback only keeps the demo
+  // working in odd environments (uniqueness still holds for demo use).
+  if (window.crypto && window.crypto.getRandomValues) {
+    const bytes = new Uint8Array(8);
+    window.crypto.getRandomValues(bytes);
+    return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  let s = "";
+  for (let i = 0; i < 16; i++) s += Math.floor(Math.random() * 16).toString(16);
+  return s;
+}
 
 function fnv1aHex(str) {
   let h1 = 0x811c9dc5, h2 = 0x01000193;
@@ -145,8 +168,8 @@ function fnv1aHex(str) {
   return (h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0")).slice(0, 12);
 }
 
-async function computeRequestHash(service, text) {
-  const payload = service + "\n" + text;
+async function computeRequestHash(service, nonce, text) {
+  const payload = service + "\n" + nonce + "\n" + text;
   try {
     if (window.crypto && window.crypto.subtle && window.crypto.subtle.digest) {
       const buf = await window.crypto.subtle.digest(
@@ -158,6 +181,40 @@ async function computeRequestHash(service, text) {
     console.warn("crypto.subtle unavailable, using FNV-1a fallback", err);
   }
   return fnv1aHex(payload);
+}
+
+/* ------------------------------------------------------------------ */
+/* Running the agent, with a timeout: the local summarizer is         */
+/* synchronous, so the timeout guards the step rather than interrupting */
+/* a running call — but the structure is the honest bound: if the     */
+/* agent step ever takes longer than the limit, the page treats it as */
+/* a failed delivery (fourth failure state) instead of hanging.       */
+/* ------------------------------------------------------------------ */
+
+function runAgentSafe(service, text, timeoutMs) {
+  const limit = timeoutMs || 10000;
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const timer = setTimeout(() => {
+      if (!done) {
+        done = true;
+        reject(new Error("Agent timed out after " + limit / 1000 + " s."));
+      }
+    }, limit);
+    setTimeout(() => {
+      if (done) return;
+      try {
+        const result = runAgent(service, text);
+        done = true;
+        clearTimeout(timer);
+        resolve(result);
+      } catch (err) {
+        done = true;
+        clearTimeout(timer);
+        reject(err);
+      }
+    }, 0);
+  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -179,12 +236,18 @@ const els = {
   agentBalance: document.getElementById("agentBalance"),
   reqHashLine: document.getElementById("reqHashLine"),
   reqHash: document.getElementById("reqHash"),
+  reqNonce: document.getElementById("reqNonce"),
   resultCard: document.getElementById("resultCard"),
   resultService: document.getElementById("resultService"),
   resultText: document.getElementById("resultText"),
   resultReqHash: document.getElementById("resultReqHash"),
+  resultReqNonce: document.getElementById("resultReqNonce"),
   txLink: document.getElementById("txLink"),
   resetBtn: document.getElementById("resetBtn"),
+  agentFailCard: document.getElementById("agentFailCard"),
+  failTxLink: document.getElementById("failTxLink"),
+  retryAgentBtn: document.getElementById("retryAgentBtn"),
+  failStartOverBtn: document.getElementById("failStartOverBtn"),
   paymentsList: document.getElementById("paymentsList"),
   refreshPaymentsBtn: document.getElementById("refreshPaymentsBtn"),
 };
@@ -195,6 +258,59 @@ let busy = false;
 let stepDurations = {};
 let stepStartedAt = null;
 let stepCurrent = null;
+// Last paid-but-undelivered run, for the free retry (no new payment).
+let lastFailedRun = null;
+
+/* Render a delivered result into the result card, with the request hash,
+ * nonce and transaction hash so anyone can check the payment paid for
+ * this request. Shared by the normal flow and the free retry. */
+function renderResult(service, result, receipt, requestHash, nonce) {
+  els.resultService.textContent = "· " + serviceLabel(service);
+  els.resultText.innerHTML = result.html +
+    (result.note ? '<p class="result-note">' + escapeHtml(result.note) + "</p>" : "");
+  els.resultReqHash.textContent = receipt.requestHash || requestHash;
+  els.resultReqNonce.textContent = nonce || "";
+  els.txLink.textContent = shortHash(receipt.hash);
+  els.txLink.href = receipt.explorerUrl ||
+    "https://stellar.expert/explorer/testnet/tx/" + receipt.hash;
+  els.resultCard.hidden = false;
+}
+
+/* Fourth failure state: paid and confirmed, but the agent produced no
+ * result. The payment is on-chain and verifiable (link shown); the user
+ * can retry the agent for free — no new payment. This demo has no server
+ * and no escrow, so there is no automatic refund; the card says so
+ * plainly instead of pretending otherwise. */
+function showAgentFailure(receipt, service, text, requestHash, nonce, err) {
+  console.error("Agent failed after payment", err);
+  setTimeline(null);
+  lastFailedRun = { service, text, requestHash, nonce, receipt };
+  els.errorDetail.hidden = true;
+  els.errorDetail.innerHTML = "";
+  els.failTxLink.textContent = shortHash(receipt.hash);
+  els.failTxLink.href = receipt.explorerUrl ||
+    "https://stellar.expert/explorer/testnet/tx/" + receipt.hash;
+  els.agentFailCard.hidden = false;
+  setStatus(
+    "Paid and confirmed, but the agent didn't deliver. Your 0.5 XLM is " +
+    "on-chain — retry the agent for free below, no new payment needed.",
+    "error"
+  );
+  els.agentFailCard.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function resetDemo() {
+  els.input.value = "";
+  els.charCount.textContent = "0";
+  els.resultCard.hidden = true;
+  els.agentFailCard.hidden = true;
+  els.reqHashLine.hidden = true;
+  lastFailedRun = null;
+  setTimeline(null);
+  setStatus("Ready — paste text and pay 0.5 XLM to run the agent again.");
+  updatePayButton();
+  els.input.focus();
+}
 
 function selectedService() {
   const checked = document.querySelector('input[name="service"]:checked');
@@ -350,9 +466,13 @@ async function onPay() {
   els.resultCard.hidden = true;
   updatePayButton();
 
-  // Bind this payment to this request before any money moves.
-  const requestHash = await computeRequestHash(service, text);
+  // Bind this payment to this request before any money moves: a fresh
+  // random nonce goes into the hash, so this payment is unique even if
+  // the same text was paid for before.
+  const nonce = generateNonce();
+  const requestHash = await computeRequestHash(service, nonce, text);
   els.reqHash.textContent = requestHash;
+  els.reqNonce.textContent = nonce;
   els.reqHashLine.hidden = false;
 
   try {
@@ -373,17 +493,20 @@ async function onPay() {
     // visible beat so the user sees the ledger confirm the payment.
     await new Promise((r) => setTimeout(r, 300));
 
-    // delivered
+    // delivered — the agent step itself can fail even after the payment
+    // is confirmed; that is the fourth failure state, handled here so
+    // it is never confused with a payment failure.
     setTimeline("delivered");
-    const result = runAgent(service, text);
-    els.resultService.textContent = "· " + serviceLabel(service);
-    els.resultText.innerHTML = result.html +
-      (result.note ? '<p class="result-note">' + escapeHtml(result.note) + "</p>" : "");
-    els.resultReqHash.textContent = receipt.requestHash || requestHash;
-    els.txLink.textContent = shortHash(receipt.hash);
-    els.txLink.href = receipt.explorerUrl ||
-      "https://stellar.expert/explorer/testnet/tx/" + receipt.hash;
-    els.resultCard.hidden = false;
+    let result;
+    try {
+      result = await runAgentSafe(service, text, 10000);
+    } catch (agentErr) {
+      showAgentFailure(receipt, service, text, requestHash, nonce, agentErr);
+      refreshBalance();
+      loadPayments();
+      return;
+    }
+    renderResult(service, result, receipt, requestHash, nonce);
     setStatus("Delivered — payment confirmed on-chain, result ready below.", "ok");
     els.resultCard.scrollIntoView({ behavior: "smooth", block: "start" });
 
@@ -397,14 +520,16 @@ async function onPay() {
     if (err && err.code === "FRIENDBOT") {
       setStatus(
         "The testnet faucet (friendbot) is rate-limited right now. " +
-        "No payment was sent and nothing was charged. Wait a moment and try again.",
+        "No payment was sent and nothing was charged. Wait a moment and try again. " +
+        "Meanwhile, you can see real payments to the agent in Recent payments " +
+        "below — and the verified transactions listed in the README.",
         "error"
       );
     } else if (err && err.code === "UNCONFIRMED") {
       setStatus(
         "Payment sent, but confirmation timed out — it may still land on the ledger. " +
         "Check the transaction below before retrying; a retry creates a new payment " +
-        "with a new request hash.",
+        "with a new request hash and nonce.",
         "error"
       );
       if (err.txHash) {
@@ -438,15 +563,34 @@ function init() {
     updatePayButton();
   });
   els.payBtn.addEventListener("click", onPay);
-  els.resetBtn.addEventListener("click", () => {
-    els.input.value = "";
-    els.charCount.textContent = "0";
-    els.resultCard.hidden = true;
-    els.reqHashLine.hidden = true;
-    setTimeline(null);
-    setStatus("Ready — paste text and pay 0.5 XLM to run the agent again.");
-    updatePayButton();
-    els.input.focus();
+  els.resetBtn.addEventListener("click", resetDemo);
+  els.failStartOverBtn.addEventListener("click", resetDemo);
+  // Free retry: re-run the local agent for the same paid request — no
+  // new payment, same transaction hash. If it fails again, the failure
+  // card stays and the user can retry again or start over.
+  els.retryAgentBtn.addEventListener("click", async () => {
+    if (!lastFailedRun) return;
+    els.retryAgentBtn.disabled = true;
+    try {
+      const result = await runAgentSafe(
+        lastFailedRun.service, lastFailedRun.text, 10000);
+      renderResult(lastFailedRun.service, result, lastFailedRun.receipt,
+        lastFailedRun.requestHash, lastFailedRun.nonce);
+      els.agentFailCard.hidden = true;
+      lastFailedRun = null;
+      setTimeline("delivered");
+      setStatus("Delivered on retry — same payment, no new charge.", "ok");
+      els.resultCard.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      console.error("Agent retry failed", err);
+      setStatus(
+        "The agent failed again. Your payment is still on-chain — " +
+        "retry again or start over.",
+        "error"
+      );
+    } finally {
+      els.retryAgentBtn.disabled = false;
+    }
   });
   els.refreshPaymentsBtn.addEventListener("click", loadPayments);
   document.querySelectorAll('input[name="service"]').forEach((r) =>

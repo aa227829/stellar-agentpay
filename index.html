@@ -12,7 +12,7 @@
     <h1>AgentPay <span>on Stellar</span></h1>
     <span class="badge">Stellar Testnet</span>
   </div>
-  <p class="tagline wrap">Pay per use, not per month. No account, no subscription: paste text, pay 0.5 XLM, and the agent delivers only after the payment is confirmed on-chain — a public receipt anyone can verify, and the same way agents can pay each other.</p>
+  <p class="tagline wrap">Pay per use, not per month. No sign-up, no subscription: paste text, pay 0.5 XLM, and the payment is verifiable on-chain — a public receipt anyone can check. After it confirms, the agent delivers, the same way agents can pay each other.</p>
 </header>
 
 <main class="wrap">
@@ -69,22 +69,32 @@
       <li data-step="delivered"><span class="dot"></span>Delivered — agent result ready <span class="step-time"></span></li>
     </ol>
 
-    <p id="reqHashLine" class="req-line" hidden>Request hash <code id="reqHash" class="mono"></code> — the same hash is written into the payment memo, so this payment pays for this request and no other.</p>
+    <p id="reqHashLine" class="req-line" hidden>Request hash <code id="reqHash" class="mono"></code> · Nonce <code id="reqNonce" class="mono"></code> — the hash mixes in a fresh random nonce, so the same text paid twice gets a different hash; the same hash is written into the payment memo, so this payment pays for this request and no other.</p>
   </section>
 
   <!-- Result -->
   <section id="resultCard" class="card result-card" hidden>
     <h2>Agent result <span class="result-service" id="resultService"></span></h2>
-    <p class="tx-line">Request <code id="resultReqHash" class="mono"></code></p>
+    <p class="tx-line">Request <code id="resultReqHash" class="mono"></code> · Nonce <code id="resultReqNonce" class="mono"></code></p>
     <p class="tx-line">Paid · tx <a id="txLink" href="#" target="_blank" rel="noopener" class="mono"></a></p>
     <div id="resultText" class="result-text"></div>
     <button id="resetBtn" class="secondary-btn" type="button">Run another</button>
   </section>
 
+  <!-- Paid but no result: free retry, no new payment -->
+  <section id="agentFailCard" class="card result-card" hidden>
+    <h2>Paid, but the agent didn&rsquo;t deliver</h2>
+    <p class="tx-line">Paid · tx <a id="failTxLink" href="#" target="_blank" rel="noopener" class="mono"></a></p>
+    <p>Your 0.5 XLM payment is confirmed on-chain — check it at the link above. The agent failed to produce a result after confirmation, so you can retry it for free: no new payment, same request.</p>
+    <p>This demo has no server and no escrow, so there is no automatic refund. In the production version, refunds and escrow are part of the mainnet roadmap.</p>
+    <button id="retryAgentBtn" class="pay-btn" type="button">Retry the agent for free</button>
+    <button id="failStartOverBtn" class="secondary-btn" type="button">Start over</button>
+  </section>
+
   <!-- Why pay per use: the cost math -->
   <section class="card">
     <h2>Why pay per use</h2>
-    <div class="price-line"><span class="label">Price per use</span><strong>0.5 XLM — no account, no subscription, no monthly fee</strong></div>
+    <div class="price-line"><span class="label">Price per use</span><strong>0.5 XLM — no sign-up, no subscription, no monthly fee</strong></div>
     <div class="price-line"><span class="label">Network fee</span><strong>100 stroops = 0.00001 XLM per transaction — about 0.002% of the payment</strong></div>
     <div class="price-line"><span class="label">In dollars (mainnet reference)</span><strong>0.5 XLM ≈ $0.057 at $0.114878 / XLM (CoinGecko, Dec 27, 2026)</strong></div>
     <div class="price-line"><span class="label">vs. a subscription</span><strong>A $10/month plan buys ~175 single uses at that price — and you only pay for what you use</strong></div>
@@ -97,7 +107,7 @@
     <div class="arch" aria-label="Architecture diagram">
       <div class="arch-box"><strong>Your browser</strong><span>Paste text, pick a service</span></div>
       <div class="arch-arrow" aria-hidden="true">→</div>
-      <div class="arch-box"><strong>Temporary payer key</strong><span>Generated in-browser, never leaves this device</span></div>
+      <div class="arch-box"><strong>Temporary payer key</strong><span>Generated locally in your browser — never uploaded, never leaves this device</span></div>
       <div class="arch-arrow" aria-hidden="true">→</div>
       <div class="arch-box"><strong>Stellar testnet</strong><span>0.5 XLM payment, request hash in the memo</span></div>
       <div class="arch-arrow" aria-hidden="true">→</div>
@@ -113,8 +123,9 @@
     <h2>If something goes wrong</h2>
     <ul class="fail-list">
       <li><strong>Payment never sent</strong> (network error before submission) — nothing was charged. Just try again.</li>
-      <li><strong>Payment sent but not confirmed</strong> (confirmation timed out) — it may still land on the ledger. Check the transaction on the explorer first; a retry creates a new payment with a new request hash.</li>
-      <li><strong>Testnet faucet failed</strong> (friendbot rate-limited) — no payment was sent. Wait a moment and try again.</li>
+      <li><strong>Payment sent but not confirmed</strong> (confirmation timed out) — it may still land on the ledger. Check the transaction on the explorer first; a retry creates a new payment with a new request hash and nonce.</li>
+      <li><strong>Testnet faucet failed</strong> (friendbot rate-limited) — no payment was sent. Wait a moment and try again. Meanwhile, Recent payments below shows real payments to the agent, and the README lists verified transactions.</li>
+      <li><strong>Paid and confirmed, but no result</strong> (the agent failed after confirmation) — your payment is on-chain and verifiable. Retry the agent for free from the page — no new payment needed. This demo has no server and no escrow, so there is no automatic refund; refunds and escrow are part of the mainnet roadmap.</li>
     </ul>
   </section>
 

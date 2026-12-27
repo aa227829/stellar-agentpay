@@ -8,10 +8,14 @@
 //   window.AgentPayStellar.ready          (Promise, resolves when SDK loaded)
 //   window.AgentPayStellar.getAgentBalance() -> Promise<string>
 //   window.AgentPayStellar.payForService(requestHash) -> Promise<{hash, payer, explorerUrl, requestHash}>
-//     requestHash: 12 hex chars fingerprinting (service + text). It goes
-//     into the transaction memo as "AgentPay:<hash>" so the payment is
-//     bound to one request: same request, same hash; a different text or
-//     service pays under a different hash (anti-replay, no pay-and-swap).
+//     requestHash: 12 hex chars fingerprinting (service + fresh random
+//     nonce + text). It goes into the transaction memo as
+//     "AgentPay:<hash>" so the payment is bound to one request: the nonce
+//     is fresh for every payment, so the same text paid twice gets a
+//     different hash (anti-replay), and a short text cannot be
+//     dictionary-reversed, because the nonce is unknown to anyone but
+//     the payer. The caller generates the nonce and the hash; this module
+//     only writes the hash into the memo.
 //     Omitted -> legacy memo "AgentPay demo" (backwards compatibility for
 //     any caller that does not pass a hash; the UI always passes one).
 //   window.AgentPayStellar.getRecentPayments(limit) -> Promise<Array<{hash, from, amount, time}>>

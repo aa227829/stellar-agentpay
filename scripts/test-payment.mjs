@@ -4,10 +4,13 @@
 // -> verify the memo on-chain -> write scripts/test-payment-result.json
 //
 // The memo binds the payment to one request: SHA-256 of
-// (service + "\n" + text), first 12 hex chars, as "AgentPay:<hash>".
-// Stellar text memos hold at most 28 bytes; 9 + 12 = 21 bytes.
+// (service + "\n" + nonce + "\n" + text), first 12 hex chars, as
+// "AgentPay:<hash>". The nonce is 8 fresh random bytes per payment, so
+// the same text paid twice gets a different hash (anti-replay) and a
+// short text cannot be dictionary-reversed. Stellar text memos hold at
+// most 28 bytes; 9 + 12 = 21 bytes.
 import StellarSdk from '@stellar/stellar-sdk';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -21,8 +24,9 @@ const PRICE_XLM = '0.5';
 const TEST_SERVICE = 'summary';
 const TEST_TEXT = 'AgentPay test payment: the quick brown fox jumps over the lazy dog. ' +
   'Stellar lets agents pay each other per use, with the payment itself as the receipt.';
+const NONCE = randomBytes(8).toString('hex');
 const REQUEST_HASH = createHash('sha256')
-  .update(TEST_SERVICE + '\n' + TEST_TEXT)
+  .update(TEST_SERVICE + '\n' + NONCE + '\n' + TEST_TEXT)
   .digest('hex')
   .slice(0, 12);
 const MEMO_TEXT = 'AgentPay:' + REQUEST_HASH;
@@ -85,6 +89,7 @@ async function main() {
     payer: payer.publicKey(),
     agent: AGENT_ADDRESS,
     service: TEST_SERVICE,
+    nonce: NONCE,
     requestHash: REQUEST_HASH,
     memo: MEMO_TEXT,
     memoVerified,

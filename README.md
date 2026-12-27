@@ -1,14 +1,15 @@
 # AgentPay on Stellar
 
-**Pay per use, not per month.** No account, no subscription: an AI agent
+**Pay per use, not per month.** No sign-up, no subscription: an AI agent
 sells a tiny paid text service and charges for it in XLM. Each payment is
-confirmed on-chain — a public receipt anyone can verify — and the same flow
+verifiable on-chain — a public receipt anyone can check — and the same flow
 lets agents pay each other automatically, settling without a middleman.
 
 AgentPay is a demo of Stellar's 2026 "agents got wallets" theme: an autonomous
-agent that offers a service, takes payment on-chain, and only then delivers the
-result. It uses Stellar's x402-style pay-per-use flow with micropayments (MPP)
-— no accounts, no subscriptions, just 0.5 XLM per summary.
+agent that offers a service, takes payment on-chain, and delivers the result
+after the payment confirms. It uses Stellar's x402-style pay-per-use flow
+with micropayments (MPP) — no sign-up, no subscriptions, just 0.5 XLM per
+summary.
 
 Built for **Stellar Hacks: Full Orbit** on DoraHacks (deadline Dec 29, 2026).
 
@@ -23,11 +24,13 @@ Built for **Stellar Hacks: Full Orbit** on DoraHacks (deadline Dec 29, 2026).
 1. **Pick a service** — the agent offers a text summarizer: paste any text and
    get a short summary.
 2. **Pay 0.5 XLM** — the demo wallet pays the agent on the Stellar testnet.
-   The payment is a real on-chain transaction. Before paying, the request
-   (service + text) is fingerprinted with SHA-256 and the first 12 hex
-   characters go into the transaction memo as `AgentPay:<hash>` — so the
-   payment is bound to this request and no other. Same request, same hash;
-   change the text or the service and the hash changes.
+   The payment is a real on-chain transaction. Before paying, a fresh
+   random nonce is generated and the request (service + nonce + text) is
+   fingerprinted with SHA-256; the first 12 hex characters go into the
+   transaction memo as `AgentPay:<hash>` — so the payment is bound to this
+   one request. The nonce is shown on the page and in the result card:
+   the same text paid twice gets a different hash, and a short text
+   cannot be reversed from the hash by dictionary.
 3. **Get the summary** — once the payment is confirmed on-chain, the agent
    delivers the summary in the browser. The result card shows the request
    hash next to the transaction hash, so anyone can check they match.
@@ -39,7 +42,7 @@ about a minute, with per-step timing shown on the page.
 
 | Item | Value |
 | --- | --- |
-| Price per use | 0.5 XLM — no account, no subscription, no monthly fee |
+| Price per use | 0.5 XLM — no sign-up, no subscription, no monthly fee |
 | Network fee | 100 stroops = 0.00001 XLM per transaction — about 0.002% of the payment |
 | In dollars (mainnet reference) | 0.5 XLM ≈ $0.057 at $0.114878 / XLM (CoinGecko, Dec 27, 2026) |
 | vs. a subscription | A $10/month plan buys ~175 single uses at that price — and you only pay for what you use |
@@ -52,8 +55,9 @@ here costs play money.
 
 ```text
 Your browser ──▶ Temporary payer key ──▶ Stellar testnet ──▶ Agent wallet ──▶ Local demo agent
-(paste text,    (generated in-browser,    (0.5 XLM payment,      (receives           (delivers the
- pick a service)  never leaves device)     request hash in memo)   0.5 XLM)            result)
+(paste text,    (generated locally in     (0.5 XLM payment,      (receives           (delivers the
+ pick a service)  the browser, never       request hash in memo)   0.5 XLM)            result)
+                  uploaded)
 ```
 
 **Security:** your payer key is generated in your browser and never leaves
@@ -66,9 +70,14 @@ keys.
   charged. Just try again.
 - **Payment sent but not confirmed** (confirmation timed out) — it may still
   land on the ledger. Check the transaction on the explorer first; a retry
-  creates a new payment with a new request hash.
+  creates a new payment with a new request hash and nonce.
 - **Testnet faucet failed** (friendbot rate-limited) — no payment was sent.
   Wait a moment and try again.
+- **Paid and confirmed, but no result** (the agent failed after
+  confirmation) — your payment is on-chain and verifiable via the explorer
+  link shown on the page. Retry the agent for free from the page — no new
+  payment is needed. This demo has no server and no escrow, so there is no
+  automatic refund; refunds and escrow are part of the mainnet roadmap.
 
 ## Testnet boundaries & mainnet roadmap
 
@@ -130,6 +139,15 @@ with the request hash bound in the memo
   request text, first 12 hex chars) — verified against Horizon after
   confirmation.
 
+**Payment #4** — 0.5 XLM to the agent wallet (ledger 6463690), first payment
+with a fresh random nonce mixed into the request hash
+
+- Hash: `3424555e330e49f344a576f0e88e26d67c6fab393ae33ff8775aebaadd2a843f`
+- Explorer: <https://stellar.expert/explorer/testnet/tx/3424555e330e49f344a576f0e88e26d67c6fab393ae33ff8775aebaadd2a843f>
+- Memo on-chain: `AgentPay:83e34656ac1b` (SHA-256 of `summary` + nonce
+  `296ca05787b1c09c` + the test request text, first 12 hex chars) —
+  verified against Horizon after confirmation.
+
 **Agent wallet funding** — 10,000 testnet XLM via friendbot (ledger 6453370)
 
 - Hash: `b12b162846f7741219889f039d6b17c448b79eb41113a03638e24123d3fca236`
@@ -142,9 +160,9 @@ node scripts/test-payment.mjs
 ```
 
 It creates a fresh payer, funds it via friendbot, pays 0.5 XLM to the agent
-with the request hash in the memo (`AgentPay:<12 hex chars>`), verifies the
-memo on-chain via Horizon, and writes the result to
-`scripts/test-payment-result.json`.
+with the request hash in the memo (`AgentPay:<12 hex chars>`, mixed with a
+fresh random nonce), verifies the memo on-chain via Horizon, and writes the
+result to `scripts/test-payment-result.json`.
 
 ## What was built during the hackathon
 
