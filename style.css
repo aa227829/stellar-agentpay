@@ -208,8 +208,63 @@ textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-c
 .timeline li.done { color: var(--green); font-weight: 600; }
 .timeline li.done .dot { border-color: var(--green); background: var(--green); }
 
-/* Result */
-.result-card { border-color: #86efac; }
+/* Error detail line (explorer link for unconfirmed payments) */
+.error-detail {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--red-soft);
+  color: var(--red);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.error-detail a { color: var(--accent); }
+
+/* Timeline per-step timing */
+.step-time { color: var(--muted); font-weight: 400; font-size: 0.85rem; }
+
+/* Request-hash line under the pay flow */
+.req-line {
+  margin: 16px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  font-size: 0.88rem;
+}
+
+/* Cost section rows reuse .price-line; keep labels from wrapping oddly */
+.card .price-line .label { flex: 0 0 auto; }
+.card .price-line strong { text-align: right; }
+
+/* Architecture diagram: boxes + arrows, wraps on narrow screens */
+.arch {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.arch-box {
+  flex: 1 1 120px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-soft);
+  padding: 10px;
+  text-align: center;
+}
+.arch-box strong { display: block; font-size: 0.88rem; }
+.arch-box span { display: block; font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
+.arch-arrow {
+  align-self: center;
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 1.1rem;
+}
+
+/* Failure-path list */
+.fail-list { margin: 0; padding-left: 20px; font-size: 0.92rem; }
+.fail-list li { margin-bottom: 8px; }
+.fail-list li:last-child { margin-bottom: 0; }
 .result-service { font-size: 0.8rem; color: var(--muted); font-weight: 600; }
 .tx-line { font-size: 0.85rem; color: var(--muted); margin: 0 0 12px; }
 .tx-line a { color: var(--accent); }

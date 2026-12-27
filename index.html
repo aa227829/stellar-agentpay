@@ -12,15 +12,15 @@
     <h1>AgentPay <span>on Stellar</span></h1>
     <span class="badge">Stellar Testnet</span>
   </div>
-  <p class="tagline wrap">An AI agent with its own wallet. Paste some text, pay 0.5 XLM on Stellar testnet, and the agent delivers — after the payment is confirmed on-chain.</p>
+  <p class="tagline wrap">Pay per use, not per month. No account, no subscription: paste text, pay 0.5 XLM, and the agent delivers only after the payment is confirmed on-chain — a public receipt anyone can verify, and the same way agents can pay each other.</p>
 </header>
 
 <main class="wrap">
 
-  <!-- How it works -->
+  <!-- How it works: the one-minute loop -->
   <section class="steps" aria-label="How it works">
     <div class="step"><span class="step-num">1</span><p>Paste text &amp; pick a service</p></div>
-    <div class="step"><span class="step-num">2</span><p>Pay 0.5 XLM on testnet</p></div>
+    <div class="step"><span class="step-num">2</span><p>Pay 0.5 XLM — your request hash goes in the memo</p></div>
     <div class="step"><span class="step-num">3</span><p>Agent delivers after on-chain confirmation</p></div>
   </section>
 
@@ -59,22 +59,70 @@
     </div>
 
     <p id="statusMsg" class="status-msg" role="status">Connecting to the Stellar testnet…</p>
+    <p id="errorDetail" class="error-detail" hidden></p>
 
-    <!-- Status timeline -->
+    <!-- Status timeline: the one-minute loop, with per-step timing -->
     <ol id="timeline" class="timeline" aria-label="Progress">
-      <li data-step="quoting"><span class="dot"></span>Quoting — 0.5 XLM for this service</li>
-      <li data-step="paying"><span class="dot"></span>Paying — sending 0.5 XLM to the agent</li>
-      <li data-step="confirming"><span class="dot"></span>Confirming — waiting for the transaction on-chain</li>
-      <li data-step="delivered"><span class="dot"></span>Delivered — agent result ready</li>
+      <li data-step="quoting"><span class="dot"></span>Quoting — 0.5 XLM for this service <span class="step-time"></span></li>
+      <li data-step="paying"><span class="dot"></span>Paying — sending 0.5 XLM to the agent <span class="step-time"></span></li>
+      <li data-step="confirming"><span class="dot"></span>Confirming — waiting for the transaction on-chain <span class="step-time"></span></li>
+      <li data-step="delivered"><span class="dot"></span>Delivered — agent result ready <span class="step-time"></span></li>
     </ol>
+
+    <p id="reqHashLine" class="req-line" hidden>Request hash <code id="reqHash" class="mono"></code> — the same hash is written into the payment memo, so this payment pays for this request and no other.</p>
   </section>
 
   <!-- Result -->
   <section id="resultCard" class="card result-card" hidden>
     <h2>Agent result <span class="result-service" id="resultService"></span></h2>
+    <p class="tx-line">Request <code id="resultReqHash" class="mono"></code></p>
     <p class="tx-line">Paid · tx <a id="txLink" href="#" target="_blank" rel="noopener" class="mono"></a></p>
     <div id="resultText" class="result-text"></div>
     <button id="resetBtn" class="secondary-btn" type="button">Run another</button>
+  </section>
+
+  <!-- Why pay per use: the cost math -->
+  <section class="card">
+    <h2>Why pay per use</h2>
+    <div class="price-line"><span class="label">Price per use</span><strong>0.5 XLM — no account, no subscription, no monthly fee</strong></div>
+    <div class="price-line"><span class="label">Network fee</span><strong>100 stroops = 0.00001 XLM per transaction — about 0.002% of the payment</strong></div>
+    <div class="price-line"><span class="label">In dollars (mainnet reference)</span><strong>0.5 XLM ≈ $0.057 at $0.114878 / XLM (CoinGecko, Dec 27, 2026)</strong></div>
+    <div class="price-line"><span class="label">vs. a subscription</span><strong>A $10/month plan buys ~175 single uses at that price — and you only pay for what you use</strong></div>
+    <p class="hint">Testnet XLM has no real value — the dollar figures above are a mainnet-price reference only, so you can judge the economics. On testnet, every payment here costs play money.</p>
+  </section>
+
+  <!-- Architecture -->
+  <section class="card">
+    <h2>How the money moves</h2>
+    <div class="arch" aria-label="Architecture diagram">
+      <div class="arch-box"><strong>Your browser</strong><span>Paste text, pick a service</span></div>
+      <div class="arch-arrow" aria-hidden="true">→</div>
+      <div class="arch-box"><strong>Temporary payer key</strong><span>Generated in-browser, never leaves this device</span></div>
+      <div class="arch-arrow" aria-hidden="true">→</div>
+      <div class="arch-box"><strong>Stellar testnet</strong><span>0.5 XLM payment, request hash in the memo</span></div>
+      <div class="arch-arrow" aria-hidden="true">→</div>
+      <div class="arch-box"><strong>Agent wallet</strong><span>Receives 0.5 XLM</span></div>
+      <div class="arch-arrow" aria-hidden="true">→</div>
+      <div class="arch-box"><strong>Local demo agent</strong><span>Delivers the result in your browser</span></div>
+    </div>
+    <p class="hint"><strong>Security:</strong> your payer key is generated in your browser and never leaves it. The agent only receives payments — no server holds your funds or your keys.</p>
+  </section>
+
+  <!-- Failure paths -->
+  <section class="card">
+    <h2>If something goes wrong</h2>
+    <ul class="fail-list">
+      <li><strong>Payment never sent</strong> (network error before submission) — nothing was charged. Just try again.</li>
+      <li><strong>Payment sent but not confirmed</strong> (confirmation timed out) — it may still land on the ledger. Check the transaction on the explorer first; a retry creates a new payment with a new request hash.</li>
+      <li><strong>Testnet faucet failed</strong> (friendbot rate-limited) — no payment was sent. Wait a moment and try again.</li>
+    </ul>
+  </section>
+
+  <!-- Testnet boundaries + mainnet roadmap -->
+  <section class="card">
+    <h2>Testnet boundaries &amp; mainnet roadmap</h2>
+    <p><strong>Demo boundaries:</strong> Stellar testnet only — play XLM, no real value. The demo agent is a local extractive summarizer running in your browser, not a hosted LLM. Payer keys are throwaway, generated fresh for every payment.</p>
+    <p><strong>Roadmap to mainnet:</strong> real XLM payments at the same 0.5 XLM price point; agent key custody (hosted signer or multisig) so the agent can hold funds safely; a standard x402 pay-per-use endpoint so any agent can call it and settle automatically.</p>
   </section>
 
   <!-- Recent payments -->
@@ -96,7 +144,7 @@
       <a href="https://stellar.expert/explorer/testnet" target="_blank" rel="noopener">Stellar Expert (testnet)</a> ·
       <a href="https://horizon-testnet.stellar.org" target="_blank" rel="noopener">Horizon testnet API</a>
     </p>
-    <p class="fine">AgentPay on Stellar — DoraHacks · Stellar Hacks: Full Orbit. The demo agent is a local extractive summarizer running in your browser.</p>
+    <p class="fine">AgentPay on Stellar — DoraHacks · Stellar Hacks: Full Orbit. The demo agent is a local extractive summarizer running in your browser. Security: your payer key is generated in your browser and never leaves it; the agent only receives payments — no server holds your funds or your keys.</p>
   </div>
 </footer>
 

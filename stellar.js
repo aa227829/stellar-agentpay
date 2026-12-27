@@ -7,8 +7,24 @@
 //   window.AgentPayStellar.PRICE_XLM      ("0.5")
 //   window.AgentPayStellar.ready          (Promise, resolves when SDK loaded)
 //   window.AgentPayStellar.getAgentBalance() -> Promise<string>
-//   window.AgentPayStellar.payForService() -> Promise<{hash, payer, explorerUrl}>
+//   window.AgentPayStellar.payForService(requestHash) -> Promise<{hash, payer, explorerUrl, requestHash}>
+//     requestHash: 12 hex chars fingerprinting (service + text). It goes
+//     into the transaction memo as "AgentPay:<hash>" so the payment is
+//     bound to one request: same request, same hash; a different text or
+//     service pays under a different hash (anti-replay, no pay-and-swap).
+//     Omitted -> legacy memo "AgentPay demo" (backwards compatibility for
+//     any caller that does not pass a hash; the UI always passes one).
 //   window.AgentPayStellar.getRecentPayments(limit) -> Promise<Array<{hash, from, amount, time}>>
+//
+// Errors from payForService() carry a .code so the UI can explain what
+// actually happened:
+//   FRIENDBOT    — the testnet faucet failed (usually rate-limited); nothing
+//                   was sent, nothing was charged.
+//   NOT_SENT     — the transaction never reached the network (e.g. bad
+//                   sequence, network error); nothing was charged.
+//   UNCONFIRMED  — submitted but confirmation timed out; the payment may
+//                   still land. The error carries .txHash so the UI can
+//                   link to the explorer for the user to check.
 (function () {
   'use strict';
 
@@ -21,7 +37,8 @@
   // stored in this repo or used by this app.
   var AGENT_ADDRESS = 'GCZTGCHHEOTT6ZUNVILFVPS5DPIG3PPIHFX52MRQSSH2WJ4SYTATNNIM';
   var PRICE_XLM = '0.5';
-  var MEMO_TEXT = 'AgentPay demo';
+  var MEMO_PREFIX = 'AgentPay:';
+  var MEMO_LEGACY = 'AgentPay demo';
 
   function loadSdk() {
     return new Promise(function (resolve, reject) {
@@ -82,13 +99,27 @@
       });
   }
 
-  function payForService() {
+  function payError(code, message, txHash) {
+    var err = new Error(message);
+    err.code = code;
+    if (txHash) err.txHash = txHash;
+    return err;
+  }
+
+  function payForService(requestHash) {
+    // Stellar text memos hold at most 28 bytes. "AgentPay:" (9) + 12 hex
+    // chars = 21 bytes, safely inside the limit.
+    var memoText = requestHash ? MEMO_PREFIX + requestHash : MEMO_LEGACY;
     return ready.then(function () {
       var StellarSdk = window.StellarSdk;
       // Fresh throwaway payer keypair, generated in-browser for this demo.
+      // It never leaves this device — the agent only receives payments.
       var payer = StellarSdk.Keypair.random();
       var server = horizon();
       return fundViaFriendbot(payer.publicKey())
+        .catch(function (err) {
+          throw payError('FRIENDBOT', err && err.message ? err.message : 'Friendbot funding failed.');
+        })
         .then(function () { return server.loadAccount(payer.publicKey()); })
         .then(function (payerAccount) {
           var tx = new StellarSdk.TransactionBuilder(payerAccount, {
@@ -100,28 +131,38 @@
               asset: StellarSdk.Asset.native(),
               amount: PRICE_XLM,
             }))
-            .addMemo(StellarSdk.Memo.text(MEMO_TEXT))
+            .addMemo(StellarSdk.Memo.text(memoText))
             .setTimeout(60)
             .build();
           tx.sign(payer);
-          return server.submitTransaction(tx);
-        })
-        .then(function (result) {
-          var hash = result.hash;
-          return {
-            hash: hash,
-            payer: payer.publicKey(),
-            explorerUrl: EXPLORER_TX + hash,
-          };
-        })
-        .catch(function (err) {
-          var detail = '';
-          if (err && err.response && err.response.data && err.response.data.extras) {
-            detail = ' (' + (err.response.data.extras.result_codes || '') + ')';
-          } else if (err && err.message) {
-            detail = ': ' + err.message;
-          }
-          throw new Error('Payment failed' + detail + '. Please try again.');
+          // Hash is known before submission, so even a confirmation
+          // timeout leaves the user with a link to check.
+          var txHash = tx.hash().toString('hex');
+          return server.submitTransaction(tx).then(
+            function (result) {
+              return {
+                hash: result.hash,
+                payer: payer.publicKey(),
+                explorerUrl: EXPLORER_TX + result.hash,
+                requestHash: requestHash || null,
+                memo: memoText,
+              };
+            },
+            function (err) {
+              var detail = '';
+              if (err && err.response && err.response.data && err.response.data.extras) {
+                detail = ' (' + (err.response.data.extras.result_codes || '') + ')';
+              } else if (err && err.message) {
+                detail = ': ' + err.message;
+              }
+              var msg = (err && err.message) || '';
+              if (/timeout/i.test(msg)) {
+                throw payError('UNCONFIRMED',
+                  'Payment submitted but confirmation timed out' + detail + '.', txHash);
+              }
+              throw payError('NOT_SENT', 'Payment failed' + detail + '.', txHash);
+            }
+          );
         });
     });
   }

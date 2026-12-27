@@ -3,7 +3,14 @@
  * This file owns ONLY the UI + the local demo agent.
  * All Stellar work lives in stellar.js (window.AgentPayStellar):
  *   AGENT_ADDRESS, PRICE_XLM, ready, getAgentBalance(),
- *   payForService(), getRecentPayments(limit).
+ *   payForService(requestHash), getRecentPayments(limit).
+ *
+ * Request binding: before paying, (service + text) is fingerprinted with
+ * SHA-256 (crypto.subtle; FNV-1a fallback off secure contexts) and the
+ * first 12 hex chars go into the payment memo as "AgentPay:<hash>".
+ * The result card shows the request hash next to the transaction hash,
+ * so anyone can check that this payment paid for this request — and
+ * only this request.
  */
 
 "use strict";
@@ -122,6 +129,38 @@ function escapeHtml(s) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Request fingerprint: SHA-256 of (service + "\n" + text), first 12  */
+/* hex chars. crypto.subtle needs a secure context (localhost /      */
+/* https); off one, fall back to FNV-1a so the demo still binds the   */
+/* payment to the request instead of silently dropping the binding.   */
+/* ------------------------------------------------------------------ */
+
+function fnv1aHex(str) {
+  let h1 = 0x811c9dc5, h2 = 0x01000193;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+  }
+  return (h1.toString(16).padStart(8, "0") + h2.toString(16).padStart(8, "0")).slice(0, 12);
+}
+
+async function computeRequestHash(service, text) {
+  const payload = service + "\n" + text;
+  try {
+    if (window.crypto && window.crypto.subtle && window.crypto.subtle.digest) {
+      const buf = await window.crypto.subtle.digest(
+        "SHA-256", new TextEncoder().encode(payload));
+      return [...new Uint8Array(buf)]
+        .map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 12);
+    }
+  } catch (err) {
+    console.warn("crypto.subtle unavailable, using FNV-1a fallback", err);
+  }
+  return fnv1aHex(payload);
+}
+
+/* ------------------------------------------------------------------ */
 /* UI state machine: idle -> quoting -> paying -> confirming ->        */
 /* delivered (with error -> back to idle, retry allowed).              */
 /* ------------------------------------------------------------------ */
@@ -133,13 +172,17 @@ const els = {
   charCount: document.getElementById("charCount"),
   payBtn: document.getElementById("payBtn"),
   statusMsg: document.getElementById("statusMsg"),
+  errorDetail: document.getElementById("errorDetail"),
   timeline: document.getElementById("timeline"),
   price: document.getElementById("price"),
   agentAddress: document.getElementById("agentAddress"),
   agentBalance: document.getElementById("agentBalance"),
+  reqHashLine: document.getElementById("reqHashLine"),
+  reqHash: document.getElementById("reqHash"),
   resultCard: document.getElementById("resultCard"),
   resultService: document.getElementById("resultService"),
   resultText: document.getElementById("resultText"),
+  resultReqHash: document.getElementById("resultReqHash"),
   txLink: document.getElementById("txLink"),
   resetBtn: document.getElementById("resetBtn"),
   paymentsList: document.getElementById("paymentsList"),
@@ -148,6 +191,10 @@ const els = {
 
 let stellarReady = false;
 let busy = false;
+// Per-step timing for the 1-minute demo loop: stepDurations[step] = ms.
+let stepDurations = {};
+let stepStartedAt = null;
+let stepCurrent = null;
 
 function selectedService() {
   const checked = document.querySelector('input[name="service"]:checked');
@@ -162,16 +209,39 @@ function setStatus(msg, kind) {
   els.statusMsg.textContent = msg;
   els.statusMsg.classList.remove("error", "ok");
   if (kind) els.statusMsg.classList.add(kind);
+  if (!kind || kind !== "error") {
+    els.errorDetail.hidden = true;
+    els.errorDetail.innerHTML = "";
+  }
+}
+
+function fmtDuration(ms) {
+  if (ms == null || ms < 0) return "";
+  return ms < 1000 ? Math.round(ms) + " ms" : (ms / 1000).toFixed(1) + " s";
 }
 
 function setTimeline(step) {
   // step: null (idle) or one of STEPS; all steps before it are done.
+  // Each finished step shows how long it took — the whole loop is
+  // designed to finish in about a minute on testnet.
+  const now = Date.now();
+  if (stepCurrent && stepStartedAt != null) {
+    stepDurations[stepCurrent] = now - stepStartedAt;
+  }
+  stepCurrent = step;
+  stepStartedAt = step ? now : null;
+  if (!step) stepDurations = {};
   const idx = step ? STEPS.indexOf(step) : -1;
   els.timeline.querySelectorAll("li").forEach((li) => {
     const liIdx = STEPS.indexOf(li.dataset.step);
     li.classList.remove("active", "done");
     if (idx >= 0 && liIdx < idx) li.classList.add("done");
     if (idx >= 0 && liIdx === idx) li.classList.add("active");
+    const timeEl = li.querySelector(".step-time");
+    if (timeEl) {
+      const d = stepDurations[li.dataset.step];
+      timeEl.textContent = d != null ? "· " + fmtDuration(d) : "";
+    }
   });
 }
 
@@ -280,23 +350,28 @@ async function onPay() {
   els.resultCard.hidden = true;
   updatePayButton();
 
+  // Bind this payment to this request before any money moves.
+  const requestHash = await computeRequestHash(service, text);
+  els.reqHash.textContent = requestHash;
+  els.reqHashLine.hidden = false;
+
   try {
     // quoting
     setTimeline("quoting");
     setStatus("Quoting: " + serviceLabel(service) + " for 0.5 XLM.");
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 250));
 
     // paying
     setTimeline("paying");
     setStatus("Paying — sending 0.5 XLM to the agent on Stellar testnet…");
-    const receipt = await window.AgentPayStellar.payForService();
+    const receipt = await window.AgentPayStellar.payForService(requestHash);
 
     // confirming
     setTimeline("confirming");
     setStatus("Payment sent. Waiting for on-chain confirmation…");
     // payForService() already waits for confirmation; this step is a
     // visible beat so the user sees the ledger confirm the payment.
-    await new Promise((r) => setTimeout(r, 600));
+    await new Promise((r) => setTimeout(r, 300));
 
     // delivered
     setTimeline("delivered");
@@ -304,6 +379,7 @@ async function onPay() {
     els.resultService.textContent = "· " + serviceLabel(service);
     els.resultText.innerHTML = result.html +
       (result.note ? '<p class="result-note">' + escapeHtml(result.note) + "</p>" : "");
+    els.resultReqHash.textContent = receipt.requestHash || requestHash;
     els.txLink.textContent = shortHash(receipt.hash);
     els.txLink.href = receipt.explorerUrl ||
       "https://stellar.expert/explorer/testnet/tx/" + receipt.hash;
@@ -317,11 +393,34 @@ async function onPay() {
   } catch (err) {
     console.error("Payment failed", err);
     setTimeline(null);
-    setStatus(
-      "Payment failed: " + (err && err.message ? err.message : "unknown error") +
-      " No XLM was charged to you beyond testnet play funds. Please try again.",
-      "error"
-    );
+    // Three failure cases, three different truths — say which one it is.
+    if (err && err.code === "FRIENDBOT") {
+      setStatus(
+        "The testnet faucet (friendbot) is rate-limited right now. " +
+        "No payment was sent and nothing was charged. Wait a moment and try again.",
+        "error"
+      );
+    } else if (err && err.code === "UNCONFIRMED") {
+      setStatus(
+        "Payment sent, but confirmation timed out — it may still land on the ledger. " +
+        "Check the transaction below before retrying; a retry creates a new payment " +
+        "with a new request hash.",
+        "error"
+      );
+      if (err.txHash) {
+        els.errorDetail.innerHTML =
+          'Check on the explorer: <a href="https://stellar.expert/explorer/testnet/tx/' +
+          encodeURIComponent(err.txHash) + '" target="_blank" rel="noopener" class="mono">' +
+          escapeHtml(shortHash(err.txHash)) + "</a>";
+        els.errorDetail.hidden = false;
+      }
+    } else {
+      setStatus(
+        "Payment failed before it reached the network — nothing was charged. " +
+        (err && err.message ? err.message + " " : "") + "Please try again.",
+        "error"
+      );
+    }
   } finally {
     busy = false;
     els.payBtn.classList.remove("busy");
@@ -343,6 +442,7 @@ function init() {
     els.input.value = "";
     els.charCount.textContent = "0";
     els.resultCard.hidden = true;
+    els.reqHashLine.hidden = true;
     setTimeline(null);
     setStatus("Ready — paste text and pay 0.5 XLM to run the agent again.");
     updatePayButton();

@@ -18,8 +18,9 @@ node scripts/test-payment.mjs
 ```
 
 Creates a fresh payer keypair, funds it via friendbot, pays 0.5 XLM to the
-agent wallet on Stellar testnet, confirms the transaction on Horizon, and
-writes the result to `scripts/test-payment-result.json`.
+agent wallet on Stellar testnet with the request hash in the memo
+(`AgentPay:<12 hex chars>`), confirms the transaction on Horizon, verifies
+the memo on-chain, and writes the result to `scripts/test-payment-result.json`.
 
 ## Where the Stellar logic lives
 

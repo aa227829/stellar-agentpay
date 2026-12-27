@@ -1,7 +1,13 @@
 // Node test: REAL Stellar testnet payment for AgentPay.
 // Fresh payer keypair -> fund via friendbot -> pay 0.5 XLM to the agent
-// wallet -> confirm on Horizon testnet -> write scripts/test-payment-result.json
+// wallet with the request hash in the memo -> confirm on Horizon testnet
+// -> verify the memo on-chain -> write scripts/test-payment-result.json
+//
+// The memo binds the payment to one request: SHA-256 of
+// (service + "\n" + text), first 12 hex chars, as "AgentPay:<hash>".
+// Stellar text memos hold at most 28 bytes; 9 + 12 = 21 bytes.
 import StellarSdk from '@stellar/stellar-sdk';
+import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -10,7 +16,16 @@ const HORIZON_URL = 'https://horizon-testnet.stellar.org';
 const FRIENDBOT_URL = 'https://friendbot.stellar.org/';
 const AGENT_ADDRESS = 'GCZTGCHHEOTT6ZUNVILFVPS5DPIG3PPIHFX52MRQSSH2WJ4SYTATNNIM';
 const PRICE_XLM = '0.5';
-const MEMO_TEXT = 'AgentPay demo';
+
+// The request this test payment pays for (same shape as the browser demo).
+const TEST_SERVICE = 'summary';
+const TEST_TEXT = 'AgentPay test payment: the quick brown fox jumps over the lazy dog. ' +
+  'Stellar lets agents pay each other per use, with the payment itself as the receipt.';
+const REQUEST_HASH = createHash('sha256')
+  .update(TEST_SERVICE + '\n' + TEST_TEXT)
+  .digest('hex')
+  .slice(0, 12);
+const MEMO_TEXT = 'AgentPay:' + REQUEST_HASH;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -55,10 +70,24 @@ async function main() {
   }
   console.log('Confirmed on Horizon testnet. Successful:', confirmed.successful);
 
+  // 5. Verify the request-hash memo actually landed on-chain.
+  const memoOnChain = confirmed.memo;
+  const memoVerified = memoOnChain === MEMO_TEXT;
+  console.log('Memo on-chain:', JSON.stringify(memoOnChain));
+  console.log('Memo expected:', JSON.stringify(MEMO_TEXT));
+  if (!memoVerified) {
+    throw new Error(`Memo mismatch: on-chain ${JSON.stringify(memoOnChain)} != expected ${JSON.stringify(MEMO_TEXT)}`);
+  }
+  console.log('Memo verified: request hash is on-chain.');
+
   const out = {
     hash,
     payer: payer.publicKey(),
     agent: AGENT_ADDRESS,
+    service: TEST_SERVICE,
+    requestHash: REQUEST_HASH,
+    memo: MEMO_TEXT,
+    memoVerified,
     explorerUrl: `https://stellar.expert/explorer/testnet/tx/${hash}`,
     timestamp: new Date().toISOString(),
   };
